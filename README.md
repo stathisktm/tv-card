@@ -28,9 +28,13 @@ show_channels: true
 show_apps: true
 logo_colors: true
 volume_step: 1                               # % per volume key press
+volume_max_jump: 5                           # safety: one slider move changes the volume by at most 5%
+volume_max: 100                              # safety: the card never raises the volume above this %
 color_on: "linear-gradient(135deg, #1e3a8a, #7c3aed)"
 color_off: "linear-gradient(135deg, #1f2937, #374151)"
 ```
+
+The − / + buttons beside the slider change the volume one step per tap.
 
 A source counts as a channel when it matches an EPG entry or ends in "HD". Matching ignores accents, case and the words "HD" and "TV". Every other source counts as an app.
 

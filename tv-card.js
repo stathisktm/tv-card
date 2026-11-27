@@ -1,6 +1,6 @@
 /*! TV Card — compact glass card for a TV in Home Assistant · MIT · github.com/stathisktm/tv-card */
 
-const TV_VERSION = "1.1.2";
+const TV_VERSION = "1.2.0";
 
 const TV_DEFAULTS = {
   title: "",
@@ -13,6 +13,8 @@ const TV_DEFAULTS = {
   show_channels: true,
   logo_colors: true,     // tint the card from the channel logo
   volume_step: 1,        // % per remote volume key press (TCL: 1)
+  volume_max_jump: 5,    // safety: the slider moves the volume at most this many % per move
+  volume_max: 100,       // safety: the card never raises the volume above this %
   color_on: "linear-gradient(135deg, #1e3a8a, #7c3aed)",
   color_off: "linear-gradient(135deg, #1f2937, #374151)",
 };
@@ -151,6 +153,8 @@ class TvCard extends HTMLElement {
         .ctrl { display:flex; align-items:center; gap:5px; margin-bottom:6px; }
         .ctrl .sp { flex:1; }
         .vol { flex:1; display:flex; align-items:center; gap:6px; min-width:0; }
+        .vol .vstep { width:24px; height:24px; flex:0 0 auto; }
+        .vol .vstep ha-icon { --mdc-icon-size:15px; }
         .vol span { font-size:10px; font-weight:700; min-width:26px; text-align:right; font-variant-numeric:tabular-nums; }
         input[type=range] { flex:1; min-width:40px; height:15px; margin:0; appearance:none; -webkit-appearance:none; background:transparent; cursor:pointer; }
         input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:4px; background:rgba(255,255,255,.14); }
@@ -215,7 +219,9 @@ class TvCard extends HTMLElement {
             <button class="btn" data-m="media_next_track" title="Επόμενο (κανάλι ή κομμάτι)"><ha-icon icon="mdi:skip-next"></ha-icon></button>
             <div class="vol">
               <button class="btn mute" title="Σίγαση"><ha-icon icon="mdi:volume-high"></ha-icon></button>
+              <button class="btn vstep vdown" title="Ένταση −"><ha-icon icon="mdi:minus"></ha-icon></button>
               <input type="range" min="0" max="100" step="1">
+              <button class="btn vstep vup" title="Ένταση +"><ha-icon icon="mdi:plus"></ha-icon></button>
               <span class="volv">--</span>
             </div>
             <button class="btn dpad" title="Τηλεχειριστήριο"><ha-icon icon="mdi:remote"></ha-icon></button>
@@ -265,6 +271,8 @@ class TvCard extends HTMLElement {
     const vol = $(".ctrl input");
     vol.addEventListener("input", () => { this._dragVol = Date.now(); $(".volv").textContent = `${vol.value}%`; });
     vol.addEventListener("change", () => { this._setVolume(vol.value / 100); this._haptic(); });
+    $(".vdown").addEventListener("click", () => { this._stepVolume(-1); this._haptic(); });
+    $(".vup").addEventListener("click", () => { this._stepVolume(1); this._haptic(); });
     for (const row of this.shadowRoot.querySelectorAll(".row")) this._dragScroll(row);
     // On Live TV next/previous pick the neighbouring channel from the card's own channel list
     // (the same select_source a logo tap uses); in apps they go to the TV as next/previous track.
@@ -315,6 +323,16 @@ class TvCard extends HTMLElement {
   _setVolume(level) {
     const a = this._st?.attributes || {}, c = this._config;
     const cur = typeof a.volume_level === "number" ? a.volume_level : null;
+    // Safety: a stray tap or drag can only move the volume a little, and never above volume_max.
+    const jump = Math.max(1, Number(c.volume_max_jump) || 5) / 100;
+    const max = Math.min(100, Math.max(1, Number(c.volume_max) || 100)) / 100;
+    if (cur !== null) level = Math.min(cur + jump, Math.max(cur - jump, level));
+    if (level > max) level = Math.max(max, cur !== null ? Math.min(cur, level) : 0);
+    level = Math.max(0, Math.min(1, level));
+    this._dragVol = Date.now();
+    const vol = this.shadowRoot.querySelector(".ctrl input");
+    vol.value = Math.round(level * 100);
+    this.shadowRoot.querySelector(".volv").textContent = `${vol.value}%`;
     if (c.remote && cur !== null) {
       const steps = Math.round(((level - cur) * 100) / (Number(c.volume_step) || 1));
       if (!steps) return;
@@ -323,6 +341,17 @@ class TvCard extends HTMLElement {
         num_repeats: Math.min(Math.abs(steps), 50), delay_secs: 0.05,
       });
     } else this._call("media_player", "volume_set", { entity_id: c.entity, volume_level: level });
+  }
+
+  /** − / + : one volume step per tap (one remote key press, or volume_down / volume_up). */
+  _stepVolume(dir) {
+    const a = this._st?.attributes || {}, c = this._config;
+    const cur = typeof a.volume_level === "number" ? a.volume_level : null;
+    const max = Math.min(100, Math.max(1, Number(c.volume_max) || 100)) / 100;
+    if (dir > 0 && cur !== null && cur >= max - 0.001) return;
+    if (c.remote) {
+      this._call("remote", "send_command", { entity_id: c.remote, command: dir > 0 ? "VOLUME_UP" : "VOLUME_DOWN" });
+    } else this._call("media_player", dir > 0 ? "volume_up" : "volume_down", { entity_id: c.entity });
   }
 
   /** Horizontal swipe / drag for the channel and app rows, done here so the dashboard can't take it. */
@@ -501,6 +530,8 @@ const TV_LABELS = {
   show_apps: "Εφαρμογές",
   logo_colors: "Χρώμα από τον λογότυπο",
   volume_step: "Βήμα έντασης ανά πάτημα (%)",
+  volume_max_jump: "Ασφάλεια: μέγιστη αλλαγή από την μπάρα (%)",
+  volume_max: "Ασφάλεια: μέγιστη ένταση (%)",
   color_on: "Χρώμα: ανοιχτή",
   color_off: "Χρώμα: κλειστή",
 };
@@ -513,6 +544,8 @@ const TV_SCHEMA = [
   { name: "picture_mode_entity", selector: { entity: { filter: { domain: ["select", "input_select"] } } } },
   { type: "grid", name: "", schema: [{ name: "show_channels", selector: { boolean: {} } }, { name: "show_apps", selector: { boolean: {} } }, { name: "logo_colors", selector: { boolean: {} } }] },
   { name: "volume_step", selector: { number: { min: 1, max: 10, mode: "box" } } },
+  { name: "volume_max_jump", selector: { number: { min: 1, max: 100, mode: "box" } } },
+  { name: "volume_max", selector: { number: { min: 1, max: 100, mode: "box" } } },
   { name: "hide_sources", selector: { text: { multiple: true } } },
   {
     type: "expandable", title: "Χρώματα (χρώμα ή CSS gradient)", icon: "mdi:palette",
