@@ -1,6 +1,6 @@
 /*! TV Card — compact glass card for a TV in Home Assistant · MIT · github.com/stathisktm/tv-card */
 
-const TV_VERSION = "1.2.0";
+const TV_VERSION = "1.3.0";
 
 const TV_DEFAULTS = {
   title: "",
@@ -122,6 +122,15 @@ class TvCard extends HTMLElement {
         ha-card { display:block; background:rgba(0,0,0,.28) !important; border:1px solid rgba(255,255,255,.035) !important;
           box-shadow:inset 0 1px 0 rgba(255,255,255,.025), 0 2px 8px rgba(0,0,0,.12) !important; padding:8px 9px 9px; color:#fff !important; overflow:hidden; }
         .head { display:flex; align-items:center; gap:7px; height:30px; margin-bottom:6px; }
+
+        /* hold_toggle (optional): power only by holding — the button fills; a plain tap shows a hint */
+        ha-card { position: relative; }
+        .power { position: relative; overflow: hidden; }
+        .power::after { content: ""; position: absolute; inset: 0; background: rgba(255,255,255,.45); transform: scaleY(0); transform-origin: bottom; pointer-events: none; }
+        .power.charging { transform: scale(.9); }
+        .power.charging::after { transform: scaleY(1); transition: transform var(--hms, 900ms) linear; }
+        .hthint { position: absolute; right: 8px; top: 42px; z-index: 9; pointer-events: none; padding: 3px 10px; border-radius: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; white-space: nowrap; opacity: 0; transition: opacity .2s; }
+        .hthint.show { opacity: 1; }
         .head ha-icon { --mdc-icon-size:18px; }
         .name { font-size:14px; font-weight:600; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
         .chip { font-size:9px; font-weight:600; padding:3px 8px; border-radius:99px; background:rgba(255,255,255,.10); white-space:nowrap; max-width:40%; overflow:hidden; text-overflow:ellipsis; }
@@ -194,6 +203,7 @@ class TvCard extends HTMLElement {
         .warn { font-size:9px; opacity:.75; }
       </style>
       <ha-card>
+        <div class="hthint">Κράτα πατημένο το κουμπί ⏻</div>
         <div class="card">
           <div class="head">
             <ha-icon icon="mdi:television"></ha-icon>
@@ -254,11 +264,33 @@ class TvCard extends HTMLElement {
     this._bind();
   }
 
+  // hold_toggle (optional): a plain tap on power never switches; holding ~hold_ms does (safety)
+  _holdBind(btn, fn) {
+    btn.addEventListener("pointerdown", () => {
+      this._held = false;
+      if (!this._config.hold_toggle) return;
+      const ms = Math.max(300, Number(this._config.hold_ms) || 900);
+      btn.style.setProperty("--hms", ms + "ms");
+      btn.classList.add("charging");
+      this._holdTimer = setTimeout(() => { this._held = true; btn.classList.remove("charging"); fn(); }, ms);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((e) => btn.addEventListener(e, () => { clearTimeout(this._holdTimer); btn.classList.remove("charging"); }));
+    btn.addEventListener("contextmenu", (e) => { if (this._config.hold_toggle) e.preventDefault(); });
+    btn.addEventListener("click", (ev) => {
+      if (!this._config.hold_toggle) return fn();
+      ev.stopPropagation();
+      if (this._held) return;
+      const h = this.shadowRoot.querySelector(".hthint");
+      if (!h) return;
+      h.classList.add("show"); clearTimeout(this._hintT); this._hintT = setTimeout(() => h.classList.remove("show"), 1600);
+    });
+  }
+
   _bind() {
     const $ = (s) => this.shadowRoot.querySelector(s);
     const tv = () => this._config.entity;
     // turn_on / turn_off rather than toggle: some template media players ignore toggle.
-    $(".power").addEventListener("click", () => {
+    this._holdBind($(".power"), () => {
       const off = ["off", "standby", "unavailable", "unknown"].includes(this._st?.state);
       this._call("media_player", off ? "turn_on" : "turn_off", { entity_id: tv() });
       this._haptic();
@@ -534,6 +566,8 @@ const TV_LABELS = {
   volume_max: "Ασφάλεια: μέγιστη ένταση (%)",
   color_on: "Χρώμα: ανοιχτή",
   color_off: "Χρώμα: κλειστή",
+  hold_toggle: "Άναμμα/σβήσιμο μόνο με κράτημα (ασφάλεια)",
+  hold_ms: "Διάρκεια κρατήματος (ms)",
 };
 
 const TV_SCHEMA = [
@@ -546,6 +580,7 @@ const TV_SCHEMA = [
   { name: "volume_step", selector: { number: { min: 1, max: 10, mode: "box" } } },
   { name: "volume_max_jump", selector: { number: { min: 1, max: 100, mode: "box" } } },
   { name: "volume_max", selector: { number: { min: 1, max: 100, mode: "box" } } },
+  { type: "grid", name: "", schema: [{ name: "hold_toggle", selector: { boolean: {} } }, { name: "hold_ms", selector: { number: { min: 300, max: 5000, step: 100, mode: "box" } } }] },
   { name: "hide_sources", selector: { text: { multiple: true } } },
   {
     type: "expandable", title: "Χρώματα (χρώμα ή CSS gradient)", icon: "mdi:palette",
