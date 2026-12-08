@@ -39,3 +39,6 @@ The − / + buttons beside the slider change the volume one step per tap.
 A source counts as a channel when it matches an EPG entry or ends in "HD". Matching ignores accents, case and the words "HD" and "TV". Every other source counts as an app.
 
 MIT License.
+
+### Safety: power only by holding
+`hold_toggle: true` (or the hold switch in the editor): power switches only after holding for `hold_ms` milliseconds (default 900). A bar fills while you hold; a plain tap shows a hint. Default `false`: everything works as before.
